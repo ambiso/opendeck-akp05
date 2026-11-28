@@ -93,6 +93,15 @@ brightness = 100
 colors = [[255, 0, 128]]
 ```
 
+### Live knob LED actions
+
+- **Knob LED Color** sets all knob LEDs to the chosen color when you press the key.
+- **Knob LED Brightness** changes the perceived brightness as you turn the dial. Press the dial to temporarily turn off the LEDs or restore the previous level.
+
+Both actions apply to all connected decks that support knob LEDs. The brightness gauge on the touch strip requires OpenDeck 2.14 or newer. Brightness changes preserve the current colors for each knob.
+
+The first action starts from your configured colors and raw brightness. If you haven't configured the LEDs, the default for the actions is white at full brightness. Changes are saved to `led_state.toml` next to `config.toml` and take priority on reconnect. Delete `led_state.toml` and restart OpenDeck to return to your configuration.
+
 ### Vibration
 
 Some N4 Pro-family devices (N4 Pro, N4 Pro E, VSDInside N4 Pro) vibrate on key press. Set `vibration = false` in `config.toml` to silence it, `true` to explicitly enable it, or omit the field to leave the current setting alone. The setting is applied on each connect. Devices that don't expose the config command in their firmware will log a warning and skip it.

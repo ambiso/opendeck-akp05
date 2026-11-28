@@ -61,29 +61,14 @@ pub async fn device_task(candidate: CandidateDevice, token: CancellationToken) {
         device.set_brightness(50).await?;
         clear_display(&device, strip.as_ref()).await?;
 
-        log::info!("Applying config: {:?}", cfg);
-        led_control::apply_to_device(&device).await?;
-
-        if let Some(enabled) = cfg.vibration {
-            if candidate.kind.supports_vibration() {
-                log::info!("Setting vibration: {}", enabled);
-                device.set_vibration(enabled).await?;
-            } else {
-                log::warn!(
-                    "Ignoring vibration config: {} does not support it",
-                    candidate.kind.human_name()
-                );
-            }
-        }
-
-        Ok((device, strip))
+        Ok((device, strip, cfg))
     };
     let device: Result<_, MirajazzError> = tokio::select! {
         biased;
         _ = token.cancelled() => return,
         result = initialize => result,
     };
-    let (device, strip) = match device {
+    let (device, strip, cfg) = match device {
         Ok(device) => device,
         Err(err) => {
             log::error!("Device {} initialization failed: {err}", candidate.id);
@@ -96,8 +81,12 @@ pub async fn device_task(candidate: CandidateDevice, token: CancellationToken) {
         biased;
         _ = token.cancelled() => {},
         _ = async {
-            // Publish before registering: OpenDeck may immediately send images.
+            // Publish before applying the LED state and before OpenDeck can send images.
             DEVICES.write().await.insert(candidate.id.clone(), device.clone());
+            if let Err(err) = apply_config(&candidate, &device, &cfg).await {
+                log::error!("Device {} initialization failed: {err}", candidate.id);
+                return;
+            }
             if let Err(err) = device_plugin::register_device(
                 candidate.id.clone(), candidate.kind.human_name(),
                 ROW_COUNT as u8, COL_COUNT as u8, ENCODER_COUNT as u8, DEVICE_TYPE,
@@ -123,6 +112,30 @@ pub async fn device_task(candidate: CandidateDevice, token: CancellationToken) {
     }
 
     log::info!("Device task finished for {:?}", candidate);
+}
+
+async fn apply_config(
+    candidate: &CandidateDevice,
+    device: &ManagedDevice,
+    cfg: &config::Config,
+) -> Result<(), MirajazzError> {
+    log::info!("Applying config: {cfg:?}");
+    led_control::apply_to_device(device, &cfg.leds).await?;
+
+    if let Some(enabled) = cfg.vibration {
+        if candidate.kind.supports_vibration() {
+            log::info!("Setting vibration: {enabled}");
+            device
+                .with_awake_device(async |device| device.set_vibration(enabled).await)
+                .await?;
+        } else {
+            log::warn!(
+                "Ignoring vibration config: {} does not support it",
+                candidate.kind.human_name()
+            );
+        }
+    }
+    Ok(())
 }
 
 pub async fn connect(candidate: &CandidateDevice) -> Result<Device, MirajazzError> {

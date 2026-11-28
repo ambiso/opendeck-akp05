@@ -10,7 +10,9 @@ pub struct ColorSettings {
 }
 impl Default for ColorSettings {
     fn default() -> Self {
-        Self { color: "#ffffff".into() }
+        Self {
+            color: "#ffffff".into(),
+        }
     }
 }
 
@@ -44,6 +46,7 @@ impl Action for SetLedColor {
     async fn key_down(&self, _i: &Instance, s: &Self::Settings) -> OpenActionResult<()> {
         if let Some(color) = parse_hex(&s.color) {
             led_control::set_color(color).await;
+            refresh_gauges().await?;
         }
         Ok(())
     }
@@ -56,55 +59,55 @@ impl Action for LedBrightness {
     const UUID: &'static str = "com.github.ambiso.opendeck-akp05.ledbrightness";
     type Settings = BrightnessSettings;
 
-    async fn will_appear(&self, i: &Instance, _s: &Self::Settings) -> OpenActionResult<()> {
-        led_control::brightness().await;
-        show_gauge(i).await
+    async fn will_appear(&self, instance: &Instance, _s: &Self::Settings) -> OpenActionResult<()> {
+        instance.set_feedback(&gauge_feedback().await).await
     }
 
     async fn dial_rotate(
         &self,
-        i: &Instance,
-        s: &Self::Settings,
+        _instance: &Instance,
+        settings: &Self::Settings,
         ticks: i16,
         _pressed: bool,
     ) -> OpenActionResult<()> {
-        led_control::change_brightness(ticks * s.step.max(1) as i16).await;
-        show_gauge(i).await
+        let delta = i32::from(ticks) * i32::from(settings.step.clamp(1, 25));
+        led_control::change_lightness(delta).await;
+        refresh_gauges().await
     }
 
-    async fn dial_down(&self, i: &Instance, _s: &Self::Settings) -> OpenActionResult<()> {
+    async fn dial_down(&self, _instance: &Instance, _s: &Self::Settings) -> OpenActionResult<()> {
         led_control::toggle_mute().await;
-        show_gauge(i).await
+        refresh_gauges().await
     }
 }
 
-fn gauge_svg(pct: u8, color: [u8; 3]) -> String {
-    let fill = pct as u32 * 160 / 100;
-    format!(
-        "<svg xmlns='http://www.w3.org/2000/svg' width='200' height='100' viewBox='0 0 200 100'>\
-         <rect width='200' height='100' fill='#111'/>\
-         <text x='100' y='52' font-family='sans-serif' font-size='38' font-weight='bold' \
-         fill='white' text-anchor='middle'>{pct}%</text>\
-         <rect x='20' y='68' width='160' height='12' rx='6' fill='#333'/>\
-         <rect x='20' y='68' width='{fill}' height='12' rx='6' fill='rgb({},{},{})'/>\
-         </svg>",
-        color[0], color[1], color[2]
-    )
+#[derive(Serialize)]
+struct GaugeFeedback {
+    level: String,
+    indicator: GaugeBar,
 }
 
-fn svg_data_url(svg: &str) -> String {
-    let mut out = String::from("data:image/svg+xml;charset=utf8,");
-    for b in svg.bytes() {
-        if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {
-            out.push(b as char);
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
+#[derive(Serialize)]
+struct GaugeBar {
+    value: u8,
+    bar_fill_c: String,
+}
+
+async fn gauge_feedback() -> GaugeFeedback {
+    let (level, [red, green, blue]) = led_control::gauge().await;
+    GaugeFeedback {
+        level: format!("{level}%"),
+        indicator: GaugeBar {
+            value: level,
+            bar_fill_c: format!("#{red:02x}{green:02x}{blue:02x}"),
+        },
     }
-    out
 }
 
-async fn show_gauge(i: &Instance) -> OpenActionResult<()> {
-    let (pct, color) = led_control::state().await;
-    i.set_image(Some(svg_data_url(&gauge_svg(pct, color))), None).await
+async fn refresh_gauges() -> OpenActionResult<()> {
+    let feedback = gauge_feedback().await;
+    for instance in openaction::visible_instances(LedBrightness::UUID).await {
+        instance.set_feedback(&feedback).await?;
+    }
+    Ok(())
 }

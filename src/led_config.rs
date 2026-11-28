@@ -1,6 +1,6 @@
 use serde::Deserialize;
 
-type Rgb = [u8; 3];
+pub(crate) type Rgb = [u8; 3];
 
 #[derive(Debug, Clone, Deserialize)]
 pub enum LedMode {

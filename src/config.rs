@@ -32,7 +32,7 @@ pub fn load() -> Config {
     config
 }
 
-fn read_toml<T: for<'de> Deserialize<'de>>(path: PathBuf) -> Option<T> {
+pub(crate) fn read_toml<T: for<'de> Deserialize<'de>>(path: PathBuf) -> Option<T> {
     let contents = fs::read_to_string(&path).ok()?;
     match toml::from_str::<T>(&contents) {
         Ok(v) => Some(v),
@@ -43,6 +43,6 @@ fn read_toml<T: for<'de> Deserialize<'de>>(path: PathBuf) -> Option<T> {
     }
 }
 
-fn config_path(name: &str) -> Option<PathBuf> {
+pub(crate) fn config_path(name: &str) -> Option<PathBuf> {
     Some(dirs::config_dir()?.join("opendeck-akp05").join(name))
 }

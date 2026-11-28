@@ -334,7 +334,7 @@ mod tests {
                 Some(false),
                 None,
             ),
-            (Kind::N4Pro, None, None, None),
+            (Kind::N4Pro, Some("V4.N4 Pro.02.010"), None, None),
         ] {
             assert_eq!(
                 kind.full_strip(firmware, override_bgpic),

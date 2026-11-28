@@ -19,18 +19,25 @@
       "Name": "Knob LED Color",
       "UUID": "com.github.ambiso.opendeck-akp05.ledcolor",
       "Icon": "assets/icon",
-      "Tooltip": "Set the knob LED color",
+      "Tooltip": "Set the knob LED color on all connected decks",
       "Controllers": ["Keypad"],
-      "PropertyInspectorPath": "pi/led.html",
+      "PropertyInspectorPath": "assets/led.html",
       "States": [{ "Image": "assets/icon" }]
     },
     {
       "Name": "Knob LED Brightness",
       "UUID": "com.github.ambiso.opendeck-akp05.ledbrightness",
       "Icon": "assets/icon",
-      "Tooltip": "Turn to change the knob LED brightness",
+      "Tooltip": "Turn to dim the knob LEDs on all connected decks. Press to turn them off or restore brightness.",
       "Controllers": ["Encoder"],
-      "PropertyInspectorPath": "pi/led.html",
+      "PropertyInspectorPath": "assets/led.html",
+      "Encoder": {
+        "layout": "assets/led-brightness.json",
+        "TriggerDescription": {
+          "Rotate": "Adjust knob LED brightness",
+          "Push": "Toggle knob LEDs"
+        }
+      },
       "States": [{ "Image": "assets/icon" }]
     }
   ],

@@ -1,0 +1,21 @@
+{
+  "id": "knob-led-brightness",
+  "items": [
+    {
+      "key": "level",
+      "type": "text",
+      "rect": [20, 12, 160, 48],
+      "font": { "size": 36, "weight": 600 },
+      "alignment": "center"
+    },
+    {
+      "key": "indicator",
+      "type": "bar",
+      "rect": [20, 68, 160, 12],
+      "value": 0,
+      "subtype": 4,
+      "bar_bg_c": "#333333",
+      "border_w": 0
+    }
+  ]
+}
