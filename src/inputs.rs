@@ -6,9 +6,11 @@ pub fn process_input(input: u8, state: u8) -> Result<DeviceInput, MirajazzError>
     log::debug!("Processing input: {input}=0x{input:02x}=0b{input:08b}, {state}");
 
     match input {
+        // A generic touch notification has no segment. The 0x40–0x43 report identifies it.
+        0x00 => Ok(DeviceInput::NoData),
         (1..=10) => read_button_press(input, state),
         0xa0 | 0xa1 | 0x50 | 0x51 | 0x90 | 0x91 | 0x70 | 0x71 => read_encoder_value(input),
-        0x37 | 0x35 | 0x33 | 0x36 | 0x00 | 0x40 | 0x41 | 0x42 | 0x43 | 0x38 | 0x39 => {
+        0x37 | 0x35 | 0x33 | 0x36 | 0x40 | 0x41 | 0x42 | 0x43 | 0x38 | 0x39 => {
             read_encoder_press(input, state)
         }
         _ => Err(MirajazzError::BadData),
@@ -83,7 +85,7 @@ fn read_encoder_press(input: u8, _state: u8) -> Result<DeviceInput, MirajazzErro
     let mut encoder_states = vec![false; ENCODER_COUNT];
 
     let encoder: usize = match input {
-        0x37 | 0x00 | 0x40 => 0, // Left most
+        0x37 | 0x40 => 0, // Left most
         0x35 | 0x41 => 1,
         0x33 | 0x42 => 2,
         0x36 | 0x43 => 3, // Right most
@@ -95,4 +97,27 @@ fn read_encoder_press(input: u8, _state: u8) -> Result<DeviceInput, MirajazzErro
 
     encoder_states[encoder] = true;
     Ok(DeviceInput::EncoderStateChange(encoder_states))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn touch_down_waits_for_the_segment_report() {
+        for (segment, expected) in [
+            (0x40, [true, false, false, false]),
+            (0x41, [false, true, false, false]),
+            (0x42, [false, false, true, false]),
+            (0x43, [false, false, false, true]),
+        ] {
+            assert!(process_input(0x00, 1).unwrap().is_empty());
+
+            let DeviceInput::EncoderStateChange(pressed) = process_input(segment, 0).unwrap()
+            else {
+                panic!("touch segment 0x{segment:02x} did not produce a click");
+            };
+            assert_eq!(pressed, expected);
+        }
+    }
 }
