@@ -5,7 +5,10 @@ use openaction::global_events::SetImageEvent;
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
-use crate::device::{StripCanvas, handle_set_image};
+use crate::{
+    device::{StripCanvas, handle_set_image},
+    mappings::{VSD_N4_PRO_PID, VSDINSIDE_VID},
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PowerState {
@@ -35,12 +38,20 @@ impl<D> ManagedDevice<D> {
         &self,
         operation: impl for<'a> AsyncFnOnce(&'a D) -> Result<(), MirajazzError>,
     ) -> Result<(), MirajazzError> {
+        self.with_device(false, operation).await
+    }
+
+    async fn with_device(
+        &self,
+        allow_sleeping: bool,
+        operation: impl for<'a> AsyncFnOnce(&'a D) -> Result<(), MirajazzError>,
+    ) -> Result<(), MirajazzError> {
         tokio::select! {
             biased;
             _ = self.cancel.cancelled() => Ok(()),
             result = async {
                 let power = self.power.lock().await;
-                if *power == PowerState::Awake {
+                if *power == PowerState::Awake || allow_sleeping {
                     operation(&self.device).await?;
                 }
                 Ok(())
@@ -77,6 +88,17 @@ impl<D> ManagedDevice<D> {
 }
 
 impl ManagedDevice {
+    pub async fn keep_alive(&self) -> Result<(), MirajazzError> {
+        // On this firmware, receiving CONNECT feeds the watchdog without
+        // waking the panel. Keep it running through HAN sleep (issue #33).
+        let allow_sleeping = self.device.vid == VSDINSIDE_VID
+            && self.device.pid == VSD_N4_PRO_PID
+            && self.device.firmware_version.as_deref() == Some("V4.VSD N4 Pro.02.010");
+
+        self.with_device(allow_sleeping, async |device| device.keep_alive().await)
+            .await
+    }
+
     pub async fn set_image(&self, event: SetImageEvent) -> Result<(), MirajazzError> {
         self.with_awake_device(async |device| {
             handle_set_image(device, event, self.strip.as_ref()).await
@@ -160,13 +182,25 @@ mod tests {
         }));
         assert!(poll_once(queued.as_mut()).await.is_none());
 
+        let mut sleep_keepalive = pin!(device.with_device(true, async |events| {
+            events.lock().await.push("sleep keepalive");
+            Ok(())
+        }));
+        assert!(poll_once(sleep_keepalive.as_mut()).await.is_none());
+
         finish.send(()).unwrap();
         command.await.unwrap();
         sleep.await.unwrap();
         queued.await.unwrap();
+        sleep_keepalive.await.unwrap();
         assert_eq!(
             *device.device.lock().await,
-            ["keepalive started", "keepalive finished", "sleep"]
+            [
+                "keepalive started",
+                "keepalive finished",
+                "sleep",
+                "sleep keepalive"
+            ]
         );
     }
 }

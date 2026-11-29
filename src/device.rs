@@ -227,10 +227,7 @@ async fn keepalive_task(
 
         log::debug!("Sending keepalive to {}", candidate.id);
 
-        let Err(e) = device
-            .with_awake_device(async |device| device.keep_alive().await)
-            .await
-        else {
+        let Err(e) = device.keep_alive().await else {
             continue;
         };
         if !device.handle_error(&candidate.id, e) {
