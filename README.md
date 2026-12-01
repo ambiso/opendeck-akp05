@@ -52,6 +52,11 @@ Create `~/.config/opendeck-akp05/config.toml`.
 # See "Report a compatibility test" below for how to find them.
 # bgpic = true
 
+# A touch-strip touch that ends without a tap code counts as a tap on dial 1.
+# On by default, except on the VSDInside N4 Pro (5548:1023), which sends a
+# tap code for dial 1. Uncomment to override.
+# strip_silent_touch_dial_1 = false
+
 # N4 Pro-family only. Omit to leave the device's current setting alone.
 vibration = false
 

@@ -1,6 +1,9 @@
+use std::time::Instant;
+
 use mirajazz::{error::MirajazzError, types::DeviceInput};
 
 use crate::mappings::{ENCODER_COUNT, KEY_COUNT};
+use crate::strip_touch;
 
 pub fn process_input(input: u8, state: u8) -> Result<DeviceInput, MirajazzError> {
     log::debug!("Processing input: {input}=0x{input:02x}=0b{input:08b}, {state}");
@@ -8,9 +11,22 @@ pub fn process_input(input: u8, state: u8) -> Result<DeviceInput, MirajazzError>
     match input {
         (1..=10) => read_button_press(input, state),
         0xa0 | 0xa1 | 0x50 | 0x51 | 0x90 | 0x91 | 0x70 | 0x71 => read_encoder_value(input),
-        0x37 | 0x35 | 0x33 | 0x36 | 0x00 | 0x40 | 0x41 | 0x42 | 0x43 | 0x38 | 0x39 => {
+        // Touch strip: a finger is down. The tap or swipe comes at lift.
+        0x00 => {
+            strip_touch::touch().frame(Instant::now());
+            Ok(DeviceInput::NoData)
+        }
+        // Touch strip: tap on dial 1-4, sent when the finger lifts.
+        0x40..=0x43 => {
+            strip_touch::touch().finish();
             read_encoder_press(input, state)
         }
+        // Touch strip swipes: not mapped to anything yet.
+        0x38 | 0x39 => {
+            strip_touch::touch().finish();
+            Ok(DeviceInput::NoData)
+        }
+        0x37 | 0x35 | 0x33 | 0x36 => read_encoder_press(input, state),
         _ => Err(MirajazzError::BadData),
     }
 }
@@ -79,17 +95,42 @@ fn read_encoder_value(input: u8) -> Result<DeviceInput, MirajazzError> {
     Ok(DeviceInput::EncoderTwist(encoder_values))
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pressed(input: u8) -> Vec<bool> {
+        match process_input(input, 0).unwrap() {
+            DeviceInput::EncoderStateChange(states) => states,
+            _ => panic!("0x{input:02x} should press a dial"),
+        }
+    }
+
+    #[test]
+    fn strip_frames_and_swipes_press_nothing() {
+        for input in [0x00, 0x38, 0x39] {
+            assert!(process_input(input, 1).unwrap().is_empty(), "0x{input:02x}");
+        }
+        strip_touch::touch().finish();
+    }
+
+    #[test]
+    fn strip_taps_and_knobs_press_their_own_dial() {
+        assert_eq!(pressed(0x40), [true, false, false, false]);
+        assert_eq!(pressed(0x42), [false, false, true, false]);
+        assert_eq!(pressed(0x37), [true, false, false, false]);
+        assert_eq!(pressed(0x36), [false, false, false, true]);
+    }
+}
+
 fn read_encoder_press(input: u8, _state: u8) -> Result<DeviceInput, MirajazzError> {
     let mut encoder_states = vec![false; ENCODER_COUNT];
 
     let encoder: usize = match input {
-        0x37 | 0x00 | 0x40 => 0, // Left most
+        0x37 | 0x40 => 0, // Left most
         0x35 | 0x41 => 1,
         0x33 | 0x42 => 2,
         0x36 | 0x43 => 3, // Right most
-        // Ignore swipe for now because they are unreliabe/detected incorrectly
-        // 0x38 => 4,
-        // 0x39 => 5,
         _ => return Err(MirajazzError::BadData),
     };
 
