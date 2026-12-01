@@ -12,6 +12,9 @@ pub struct Config {
     pub vibration: Option<bool>,
     /// Override automatic BGPIC selection for connected devices.
     pub bgpic: Option<bool>,
+    /// Override whether a touch-strip touch that ends without a tap code
+    /// counts as a tap on dial 1 (`Kind::strip_silent_touch_is_dial_1`).
+    pub strip_silent_touch_dial_1: Option<bool>,
     pub leds: LedConfig,
 }
 

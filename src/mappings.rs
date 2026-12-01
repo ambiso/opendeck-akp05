@@ -243,6 +243,14 @@ impl Kind {
         false
     }
 
+    /// Whether a strip touch that ends without a tap or swipe code counts as a
+    /// tap on dial 1. Some devices send only `0x00` for position 1 (issue #15).
+    /// The VSDInside N4 Pro sends `0x40` for it, and its code-less touches are
+    /// the strip's ends and the lines between dials, so it ignores them.
+    pub fn strip_silent_touch_is_dial_1(&self) -> bool {
+        !matches!(self, Self::VsdN4Pro)
+    }
+
     /// Whether the device firmware exposes the `QUCMD` config command with an
     /// `EnableVibration` slot. Confirmed by USB capture on N4 Pro E; other
     /// N4Pro-family devices share the same firmware config layout per

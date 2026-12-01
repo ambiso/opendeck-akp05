@@ -1,6 +1,6 @@
 use std::{
     sync::{Arc, Mutex},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use data_url::DataUrl;
@@ -16,6 +16,7 @@ use openaction::{device_plugin, global_events::SetImageEvent};
 use tokio::time::{interval, timeout};
 use tokio_util::sync::CancellationToken;
 
+use crate::strip_touch;
 use crate::{
     DEVICES, config, led_config,
     managed_device::ManagedDevice,
@@ -159,10 +160,17 @@ async fn device_events_task(
 
     log::info!("Reader is ready for {}", candidate.id);
 
+    let silent_touch_is_dial_1 = config::load()
+        .strip_silent_touch_dial_1
+        .unwrap_or_else(|| candidate.kind.strip_silent_touch_is_dial_1());
+
     loop {
         log::debug!("Reading updates...");
 
-        let updates = match reader.read(None).await {
+        // While a strip touch is open, read with a timeout so a touch that
+        // ends without a tap code is noticed (see strip_touch).
+        let wait = strip_touch::touch().wait(Instant::now());
+        let updates = match reader.read(wait).await {
             Ok(updates) => updates,
             Err(e) => {
                 if !device.handle_error(&candidate.id, e) {
@@ -194,6 +202,17 @@ async fn device_events_task(
                         .await
                         .unwrap();
                 }
+            }
+        }
+
+        if strip_touch::touch().expire(Instant::now()) {
+            if silent_touch_is_dial_1 {
+                log::debug!("Strip touch ended without a tap code: dial 1");
+                let id = candidate.id.clone();
+                device_plugin::encoder_down(id.clone(), 0).await.unwrap();
+                device_plugin::encoder_up(id, 0).await.unwrap();
+            } else {
+                log::debug!("Strip touch ended without a tap code: ignored");
             }
         }
     }
