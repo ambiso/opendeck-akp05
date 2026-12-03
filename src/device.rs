@@ -19,7 +19,7 @@ use tokio::time::{interval, timeout};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    DEVICES, config, led_control,
+    DEVICES, config, inputs, led_control,
     managed_device::ManagedDevice,
     mappings::{
         COL_COUNT, CandidateDevice, DEVICE_TYPE, ENCODER_COUNT, FullStrip, KEY_COUNT, Kind,
@@ -176,7 +176,7 @@ async fn device_events_task(
     loop {
         log::debug!("Reading updates...");
 
-        let updates = match reader.read(None).await {
+        let updates = match inputs::read_updates(&reader).await {
             Ok(updates) => updates,
             Err(e) => {
                 if !device.handle_error(&candidate.id, e) {
