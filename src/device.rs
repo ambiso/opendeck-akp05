@@ -388,7 +388,7 @@ impl StripCanvas {
                     .await?;
                 device.flush().await
             }
-            FullStrip::Bgpic | FullStrip::PanelBgpic => send_strip_bgpic(device, image).await,
+            FullStrip::Bgpic | FullStrip::PanelBgpic(_) => send_strip_bgpic(device, image).await,
         }
     }
 }
@@ -539,7 +539,8 @@ mod tests {
         });
         for (mode, height, top) in [
             (FullStrip::ImageSlot(3), 128, 14),
-            (FullStrip::PanelBgpic, 130, 15),
+            (FullStrip::PanelBgpic(130), 130, 15),
+            (FullStrip::PanelBgpic(160), 160, 30),
         ] {
             let strip = StripCanvas::new(mode, true);
             let frame = strip
@@ -581,7 +582,7 @@ mod tests {
 
     #[test]
     fn auto_crop_preserves_progress_bar_lengths() {
-        let strip = StripCanvas::new(FullStrip::PanelBgpic, true);
+        let strip = StripCanvas::new(FullStrip::PanelBgpic(130), true);
         for bar_width in [20, 80] {
             let bar = Rgb([200, 100, 50]);
             let image = RgbImage::from_fn(200, 100, |x, y| {
@@ -609,7 +610,7 @@ mod tests {
                 Rgb([0, 0, 0])
             }
         });
-        let strip = StripCanvas::new(FullStrip::PanelBgpic, false);
+        let strip = StripCanvas::new(FullStrip::PanelBgpic(130), false);
         let frame = strip
             .update(0, Some(DynamicImage::ImageRgb8(image.clone())))
             .unwrap()

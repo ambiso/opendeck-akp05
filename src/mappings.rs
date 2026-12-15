@@ -16,20 +16,20 @@ pub const DEVICE_TYPE: u8 = 7; // StreamDeckPlus
 pub enum FullStrip {
     ImageSlot(u8),
     Bgpic,
-    /// N4 Pro panel that uses the vendor app's 800x130 BGPIC frame size.
-    PanelBgpic,
+    /// N4 Pro / N4 Pro E panel full-strip BGPIC frame with device-specific height (e.g. 130 or 160 px).
+    PanelBgpic(usize),
 }
 
 impl FullStrip {
     pub fn size(&self) -> (usize, usize) {
         match self {
             Self::ImageSlot(_) | Self::Bgpic => (800, 128),
-            Self::PanelBgpic => (800, 130),
+            Self::PanelBgpic(height) => (800, *height),
         }
     }
 
     pub fn uses_bgpic(&self) -> bool {
-        matches!(self, Self::Bgpic | Self::PanelBgpic)
+        matches!(self, Self::Bgpic | Self::PanelBgpic(_))
     }
 }
 
@@ -243,17 +243,30 @@ impl Kind {
     pub fn full_strip(&self, firmware: Option<&str>, bgpic: Option<bool>) -> Option<FullStrip> {
         if bgpic == Some(true) {
             return Some(match self {
-                Self::VsdN4Pro => FullStrip::PanelBgpic,
+                Self::N4ProE => FullStrip::PanelBgpic(160),
+                Self::VsdN4Pro => FullStrip::PanelBgpic(130),
                 _ => FullStrip::Bgpic,
             });
+        }
+        if matches!(self, Self::N4ProE) {
+            if bgpic == Some(false) {
+                return None;
+            }
+            // On Windows, hidapi/mirajazz often reports firmware as None; allow PanelBgpic(160)
+            // by default on N4 Pro E unless an older firmware (< V4.*.02.010) is explicitly seen.
+            return match firmware {
+                None => Some(FullStrip::PanelBgpic(160)),
+                Some(fw) => (strip_firmware_version(fw, "V4.")? >= (2, 10))
+                    .then_some(FullStrip::PanelBgpic(160)),
+            };
         }
         let (firmware_prefix, minimum, strip) = match self {
             // BAT wire slot 4, tested on V3.Mbox_N4E.02.014 and V3.Mbox_N4E_HJDF.02.018.
             Self::N4E => ("V3.", (2, 14), FullStrip::ImageSlot(3)),
             // BAT wire slot 5, tested on V3.S10.02.017 by the PR #29 author.
             Self::StreonorS10Pro => ("V3.", (2, 17), FullStrip::ImageSlot(4)),
-            // PR #31 confirmed BGPIC support on V4.VSD N4 Pro.02.010.
-            Self::VsdN4Pro => ("V4.", (2, 10), FullStrip::PanelBgpic),
+            // PR #31 confirmed 800x130 PanelBgpic on V4.VSD N4 Pro.02.010.
+            Self::VsdN4Pro => ("V4.", (2, 10), FullStrip::PanelBgpic(130)),
             _ => return None,
         };
         if bgpic == Some(false) && strip.uses_bgpic() {
@@ -300,7 +313,8 @@ mod tests {
         let n4e_slot = Some(FullStrip::ImageSlot(3));
         let s10_slot = Some(FullStrip::ImageSlot(4));
         let bgpic = Some(FullStrip::Bgpic);
-        let panel = Some(FullStrip::PanelBgpic);
+        let panel = Some(FullStrip::PanelBgpic(130));
+        let panel_160 = Some(FullStrip::PanelBgpic(160));
         for (kind, firmware, override_bgpic, expected) in [
             (Kind::N4E, Some("V3.293N4E.01.999"), None, None),
             (Kind::N4E, Some("V3.Mbox_N4E.02.013"), None, None),
@@ -335,6 +349,12 @@ mod tests {
                 None,
             ),
             (Kind::N4Pro, Some("V4.N4 Pro.02.010"), None, None),
+            (Kind::N4ProE, Some("V4.N4.Pro E.02.009"), None, None),
+            (Kind::N4ProE, Some("V4.N4.Pro E.02.010"), None, panel_160),
+            (Kind::N4ProE, Some("V4.N4.Pro E.02.010"), Some(false), None),
+            (Kind::N4ProE, None, None, panel_160),
+            (Kind::N4ProE, None, Some(false), None),
+            (Kind::N4ProE, None, Some(true), panel_160),
         ] {
             assert_eq!(
                 kind.full_strip(firmware, override_bgpic),
