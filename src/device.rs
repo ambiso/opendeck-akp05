@@ -307,7 +307,7 @@ pub async fn handle_set_image(
             // pre-fit encoder images preserving aspect ratio, so that stretch
             // becomes a no-op.
             let image = if is_encoder {
-                fit_into(image, format.size, FilterType::Nearest)
+                fit_into(image, format.size, FilterType::CatmullRom)
             } else {
                 image
             };
