@@ -76,7 +76,11 @@ pub async fn device_task(candidate: CandidateDevice, token: CancellationToken) {
         }
     };
 
-    let device = Arc::new(ManagedDevice::new(device, token.clone(), strip));
+    let mut managed = ManagedDevice::new(device, token.clone(), strip);
+    if let Some(crate::led_config::LedMode::Dynamic(settings)) = cfg.leds.mode {
+        managed.dynamic = Some(crate::dynamic_leds::DynamicLeds::new(settings));
+    }
+    let device = Arc::new(managed);
     tokio::select! {
         biased;
         _ = token.cancelled() => {},
@@ -96,6 +100,12 @@ pub async fn device_task(candidate: CandidateDevice, token: CancellationToken) {
             }
             tokio::select! {
                 _ = device_events_task(&candidate, &device) => {},
+                _ = async {
+                    match &device.dynamic {
+                        Some(leds) => leds.run(&device, &candidate.id).await,
+                        None => std::future::pending().await,
+                    }
+                } => {},
                 _ = keepalive_task(&candidate, &device) => {},
             }
         } => {},
@@ -270,6 +280,7 @@ pub async fn handle_set_image(
     device: &Device,
     evt: SetImageEvent,
     strip: Option<&StripCanvas>,
+    dynamic: Option<&crate::dynamic_leds::DynamicLeds>,
 ) -> Result<(), MirajazzError> {
     let is_encoder = evt.controller.as_deref() == Some("Encoder");
     let kind = Kind::from_vid_pid(device.vid, device.pid).unwrap();
@@ -277,7 +288,7 @@ pub async fn handle_set_image(
     match (evt.position, evt.image) {
         (Some(position), Some(image)) => {
             log::debug!("Setting image for button {}", position);
-            let dial = position;
+            let logical_position = position;
             let position = map_position(position, is_encoder)?;
 
             // OpenDeck sends image as a data url, so parse it using a library
@@ -294,9 +305,12 @@ pub async fn handle_set_image(
             let image = load_from_memory_with_format(body.as_slice(), image::ImageFormat::Jpeg)?;
 
             if let Some(strip) = encoder_strip {
-                return strip.set_dial(device, dial, Some(image)).await;
+                return strip.set_dial(device, logical_position, Some(image)).await;
             }
 
+            if !is_encoder && let Some(leds) = dynamic {
+                leds.observe(logical_position, &image);
+            }
             let format = if is_encoder {
                 kind.touch_image_format()
             } else {

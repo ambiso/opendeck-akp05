@@ -82,6 +82,31 @@ colors = [
 
 When OpenDeck is being terminated, a disconnect signal is sent to the device, which results in a hardcoded red for all knobs.
 
+### Dynamic knob colors
+
+To follow a keypad image, replace the static LED configuration with:
+
+```toml
+[leds]
+brightness = 50
+
+[leds.mode.Dynamic]
+source_key = 7
+sampling = "sample"
+x_percent = 38
+y_percent = 50
+transition_ms = 800
+```
+
+Keys are numbered 0–4 across the top row and 5–9 across the bottom row.
+Each deck follows its own image at that position. All four rings use the same color.
+
+- `dominant` (default) picks the most frequent color group excluding near-black pixels. Try this for artwork.
+- `sample` averages a 5×5 patch around the specified point (0–100 from the left and top, both default to 50). Choose a spot that stays colored across icon states.
+- `transition_ms` sets the fade duration between colors (default 0, immediate). The first color appears immediately.
+
+Dark or missing samples keep the previous color. Image colors are normalized and never written to disk. The brightness dial and mute still work. A manual color lasts until the next valid source image. Restart OpenDeck after editing the configuration.
+
 ### `leds.toml` override
 
 An optional `~/.config/opendeck-akp05/leds.toml` in the top-level LED schema (without the `[leds]` prefix) overrides just the LED section of `config.toml`:

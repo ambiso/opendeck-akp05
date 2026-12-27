@@ -22,6 +22,7 @@ pub struct ManagedDevice<D = Device> {
     power: Mutex<PowerState>,
     cancel: CancellationToken,
     strip: Option<StripCanvas>,
+    pub dynamic: Option<crate::dynamic_leds::DynamicLeds>,
 }
 
 impl<D> ManagedDevice<D> {
@@ -31,6 +32,7 @@ impl<D> ManagedDevice<D> {
             power: Mutex::new(PowerState::Awake),
             cancel,
             strip,
+            dynamic: None,
         }
     }
 
@@ -70,6 +72,10 @@ impl<D> ManagedDevice<D> {
             result = async {
                 let mut current = self.power.lock().await;
                 operation(&self.device).await?;
+                if *current == PowerState::Sleeping && power == PowerState::Awake
+                    && let Some(leds) = &self.dynamic {
+                    leds.refresh();
+                }
                 *current = power;
                 Ok(())
             } => result,
@@ -101,7 +107,7 @@ impl ManagedDevice {
 
     pub async fn set_image(&self, event: SetImageEvent) -> Result<(), MirajazzError> {
         self.with_awake_device(async |device| {
-            handle_set_image(device, event, self.strip.as_ref()).await
+            handle_set_image(device, event, self.strip.as_ref(), self.dynamic.as_ref()).await
         })
         .await
     }

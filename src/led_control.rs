@@ -32,7 +32,7 @@ impl LedState {
                 .as_slice()
                 .try_into()
                 .unwrap_or([[255; 3]; ENCODER_COUNT]),
-            None => [[255; 3]; ENCODER_COUNT],
+            None | Some(LedMode::Dynamic(_)) => [[255; 3]; ENCODER_COUNT],
         };
         Self {
             brightness: config.brightness.min(100),
@@ -79,10 +79,13 @@ impl LedState {
         }
     }
 
-    async fn apply(&self, device: &Device) -> Result<(), MirajazzError> {
+    async fn apply(&self, device: &Device, include_colors: bool) -> Result<(), MirajazzError> {
         let brightness = if self.muted { 0 } else { self.brightness };
         device.set_led_brightness(brightness).await?;
-        device.set_led_colors(&self.colors).await
+        if include_colors {
+            device.set_led_colors(&self.colors).await?;
+        }
+        Ok(())
     }
 }
 
@@ -122,13 +125,13 @@ pub async fn apply_to_device(
     let state = live.or_else(|| config.mode.as_ref().map(|_| LedState::from_config(config)));
     if let Some(state) = state {
         device
-            .with_awake_device(async |device| state.apply(device).await)
+            .with_awake_device(async |device| state.apply(device, true).await)
             .await?;
     }
     Ok(())
 }
 
-async fn update(change: impl FnOnce(&mut LedState)) {
+async fn update(color: Option<Rgb>, change: impl FnOnce(&mut LedState)) {
     let mut live = STATE.lock().await;
     let state = live.get_or_insert_with(|| LedState::from_config(&config::load().leds));
     change(state);
@@ -142,8 +145,12 @@ async fn update(change: impl FnOnce(&mut LedState)) {
         .map(|(id, device)| (id.clone(), device.clone()))
         .collect();
     for (id, device) in devices {
+        if let (Some(leds), Some(color)) = (&device.dynamic, color) {
+            leds.set_target(color);
+        }
+        let include_colors = device.dynamic.is_none();
         if let Err(err) = device
-            .with_awake_device(async |device| state.apply(device).await)
+            .with_awake_device(async |device| state.apply(device, include_colors).await)
             .await
         {
             device.handle_error(&id, err);
@@ -159,15 +166,15 @@ pub async fn gauge() -> (u8, Rgb) {
 }
 
 pub async fn set_color(color: Rgb) {
-    update(|state| state.colors.fill(color)).await;
+    update(Some(color), |state| state.colors.fill(color)).await;
 }
 
 pub async fn change_lightness(delta: i32) {
-    update(|state| state.adjust_lightness(delta)).await;
+    update(None, |state| state.adjust_lightness(delta)).await;
 }
 
 pub async fn toggle_mute() {
-    update(LedState::toggle_mute).await;
+    update(None, LedState::toggle_mute).await;
 }
 
 #[cfg(test)]
