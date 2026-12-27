@@ -4,8 +4,11 @@ pub(crate) type Rgb = [u8; 3];
 
 #[derive(Debug, Clone, Deserialize)]
 pub enum LedMode {
+    Dynamic(DynamicConfig),
     /// Static color(s); always exactly 4 entries, missing entries repeat the last value.
-    Static { colors: Vec<Rgb> },
+    Static {
+        colors: Vec<Rgb>,
+    },
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -48,6 +51,40 @@ impl LedConfig {
                 fill_colors(colors, 4);
             }
         }
+        if let Some(LedMode::Dynamic(cfg)) = &self.mode
+            && (usize::from(cfg.source_key)
+                >= crate::mappings::ROW_COUNT * crate::mappings::COL_COUNT
+                || cfg.x_percent > 100
+                || cfg.y_percent > 100)
+        {
+            log::warn!("Ignoring invalid dynamic LED settings: {cfg:?}");
+            self.mode = None;
+        }
         self
     }
+}
+
+#[derive(Debug, Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Sampling {
+    #[default]
+    Dominant,
+    Sample,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct DynamicConfig {
+    pub source_key: u8,
+    #[serde(default)]
+    pub sampling: Sampling,
+    #[serde(default = "center")]
+    pub x_percent: u8,
+    #[serde(default = "center")]
+    pub y_percent: u8,
+    #[serde(default)]
+    pub transition_ms: u16,
+}
+
+fn center() -> u8 {
+    50
 }

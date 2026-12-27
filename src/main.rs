@@ -22,6 +22,7 @@ use tokio::signal::unix::{SignalKind, signal};
 mod actions;
 mod config;
 mod device;
+mod dynamic_leds;
 mod inputs;
 mod led_config;
 mod led_control;
