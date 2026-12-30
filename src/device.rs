@@ -173,10 +173,12 @@ async fn device_events_task(
 
     log::info!("Reader is ready for {}", candidate.id);
 
+    let mut touch_start = None;
+
     loop {
         log::debug!("Reading updates...");
 
-        let updates = match inputs::read_updates(&reader).await {
+        let updates = match inputs::read_updates(&reader, &mut touch_start).await {
             Ok(updates) => updates,
             Err(e) => {
                 if !device.handle_error(&candidate.id, e) {

@@ -6,6 +6,8 @@ use mirajazz::{
 
 use crate::mappings::{ENCODER_COUNT, KEY_COUNT};
 
+const MAX_TAP_MOVEMENT: u16 = 20;
+
 pub fn process_input(input: u8, state: u8) -> Result<DeviceInput, MirajazzError> {
     log::debug!("Processing input: {input}=0x{input:02x}=0b{input:08b}, {state}");
 
@@ -19,6 +21,42 @@ pub fn process_input(input: u8, state: u8) -> Result<DeviceInput, MirajazzError>
         }
         _ => Err(MirajazzError::BadData),
     }
+}
+
+/// Return the tap code of the dial below X, or 0 between dials.
+/// Ranges are from firmware's touch tables (N4 family, S10, CN003 and SS-552).
+fn x_to_dial_code(x: u16) -> u8 {
+    match x {
+        5..=181 => 0x40,
+        204..=380 => 0x41,
+        403..=579 => 0x42,
+        602..=778 => 0x43,
+        _ => 0,
+    }
+}
+
+/// Some N4 Pro firmware only sends finger positions: `TP`, then the phase
+/// (0 = down, 1 = move, 2 = up), a zero and X.
+fn process_touch(
+    report: &[u8],
+    touch_start: &mut Option<u16>,
+) -> Result<DeviceInput, MirajazzError> {
+    let &[_, _, phase, _, high, low, ..] = report else {
+        return Err(MirajazzError::BadData);
+    };
+    let x = u16::from_be_bytes([high, low]);
+    match phase {
+        0 => *touch_start = Some(x),
+        2 => {
+            if let Some(start) = touch_start.take()
+                && start.abs_diff(x) <= MAX_TAP_MOVEMENT
+            {
+                return process_input(x_to_dial_code(start), 0);
+            }
+        }
+        _ => {}
+    }
+    Ok(DeviceInput::NoData)
 }
 
 fn process_report(
@@ -38,15 +76,10 @@ fn process_report(
         (0, 0, [high, low, padding @ ..])
             if report.starts_with(b"ACK\0\0OK\0\0") && padding.iter().all(|&byte| byte == 0) =>
         {
-            // N4-family, S10, CN003 and SS-552 firmware can send the starting X
-            // instead of a dial code on release. The X ranges come from their
-            // touch tables and match across these firmware families.
+            // Some firmware sends the starting X instead of a dial code on release.
             let x = u16::from_be_bytes([*high, *low]);
             log::debug!("Touch release with X coordinate {x}");
-            [5..=181, 204..=380, 403..=579, 602..=778]
-                .iter()
-                .position(|range| range.contains(&x))
-                .map_or(0, |dial| 0x40 + dial as u8)
+            x_to_dial_code(x)
         }
         _ => *input,
     };
@@ -55,17 +88,22 @@ fn process_report(
 
 pub async fn read_updates(
     reader: &DeviceStateReader,
+    touch_start: &mut Option<u16>,
 ) -> Result<Vec<DeviceStateUpdate>, MirajazzError> {
     use DeviceStateUpdate::*;
 
     // Mirajazz's input callback receives bytes 9 and 10. Coordinate reports
     // also use bytes 11 and 12, so decode the full report here.
     let report = reader.raw_read_data(512).await?;
-    let input = process_report(
-        &report,
-        reader.protocol_version,
-        reader.supports_both_keypress_states,
-    )?;
+    let input = if report.starts_with(b"TP") {
+        process_touch(&report, touch_start)?
+    } else {
+        process_report(
+            &report,
+            reader.protocol_version,
+            reader.supports_both_keypress_states,
+        )?
+    };
     let mut state = reader.states.lock().await;
     let updates = match input {
         DeviceInput::ButtonStateChange(buttons) => press_updates(
@@ -233,6 +271,32 @@ mod tests {
             b"ACK\0\0OK\0\0\0\0\0\x6f\x01", // Unexpected data after X.
         ] {
             assert!(process_report(report, 3, true).unwrap().is_empty());
+        }
+    }
+
+    #[test]
+    fn finger_positions_click_on_taps_only() {
+        // Real phases and positions recorded on an N4 Pro.
+        for (touch, expected) in [
+            (&[(0, 84), (2, 84)][..], Some(0)),
+            (&[(0, 313), (2, 313)], Some(1)),
+            (&[(0, 490), (2, 490)], Some(2)),
+            (&[(0, 743), (2, 743)], Some(3)),
+            (&[(0, 218), (1, 439), (2, 520)], None),
+            (&[(0, 621), (1, 432), (2, 363)], None),
+        ] {
+            let mut touch_start = None;
+            let mut clicked = None;
+            for &(phase, x) in touch {
+                let [high, low] = u16::to_be_bytes(x);
+                let report = [b'T', b'P', phase, 0, high, low];
+                if let DeviceInput::EncoderStateChange(dials) =
+                    process_touch(&report, &mut touch_start).unwrap()
+                {
+                    clicked = dials.iter().position(|&pressed| pressed);
+                }
+            }
+            assert_eq!(clicked, expected);
         }
     }
 
