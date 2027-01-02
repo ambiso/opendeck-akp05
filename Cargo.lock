@@ -714,6 +714,7 @@ dependencies = [
 name = "opendeck-akp05"
 version = "0.12.0"
 dependencies = [
+ "async-hid",
  "data-url",
  "dirs",
  "env_logger",

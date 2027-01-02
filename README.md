@@ -55,6 +55,9 @@ Create `~/.config/opendeck-akp05/config.toml`.
 # Uncomment to try cropping dark padding on full-width strips.
 # auto_crop = true
 
+# Windows: opt in to event-driven USB discovery (no continuous enumeration).
+# event_driven_usb = true
+
 # N4 Pro-family only. Omit to leave the device's current setting alone.
 vibration = false
 
@@ -101,6 +104,10 @@ colors = [[255, 0, 128]]
 Both actions apply to all connected decks that support knob LEDs. The brightness gauge on the touch strip requires OpenDeck 2.14 or newer. Brightness changes preserve the current colors for each knob.
 
 The first action starts from your configured colors and raw brightness. If you haven't configured the LEDs, the default for the actions is white at full brightness. Changes are saved to `led_state.toml` next to `config.toml` and take priority on reconnect. Delete `led_state.toml` and restart OpenDeck to return to your configuration.
+
+### Event-driven USB discovery (experimental)
+
+By default the plugin enumerates USB devices every five seconds. On Windows, if this interferes with other USB devices, set `event_driven_usb = true` at the top level of `config.toml` and restart OpenDeck. Discovery then filters Win32 HID notifications by supported deck VID/PID before querying hardware and uses bounded discovery scans at startup, on supported deck arrivals, on system resume, and after device task failures. Removal events close only the matching interface without scanning. It keeps the v0.12.0 stale-handle cleanup on resume; it does not change the deck's normal keep-alive commands. If the notification backend is unavailable, the plugin retries a limited number of times and waits for another resume rather than restarting continuous enumeration. Omit the option (or set it to `false`) to use the original polling mode.
 
 ### Vibration
 
