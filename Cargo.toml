@@ -21,3 +21,7 @@ serde = { version = "1.0.229", features = ["derive"] }
 tokio = { version = "1.54.1", features = ["full"] }
 tokio-util = { version = "0.7.20", features = ["full"] }
 toml = "1.1.8"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+# Already used by mirajazz; subscribe to Win32 HID notifications directly.
+async-hid = { version = "0.5.3", default-features = false, features = ["tokio", "win32"] }

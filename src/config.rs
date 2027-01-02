@@ -14,6 +14,8 @@ pub struct Config {
     pub bgpic: Option<bool>,
     /// Remove detected padding from full-width strip images when enabled.
     pub auto_crop: bool,
+    /// On Windows, use arrival/removal notifications instead of periodic USB enumeration.
+    pub event_driven_usb: bool,
     pub leds: LedConfig,
 }
 
